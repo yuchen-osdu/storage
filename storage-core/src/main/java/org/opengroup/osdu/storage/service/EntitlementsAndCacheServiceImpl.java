@@ -15,8 +15,9 @@
 package org.opengroup.osdu.storage.service;
 
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import io.lettuce.core.RedisException;
 import org.apache.http.HttpStatus;
 import org.opengroup.osdu.core.common.cache.ICache;
@@ -30,14 +31,16 @@ import org.opengroup.osdu.core.common.model.entitlements.Groups;
 import org.opengroup.osdu.core.common.model.http.AppException;
 import org.opengroup.osdu.core.common.model.http.DpsHeaders;
 import org.opengroup.osdu.core.common.model.storage.RecordMetadata;
-import org.opengroup.osdu.core.common.util.Crc32c;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import jakarta.xml.bind.DataBindingException;
-import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 
@@ -46,6 +49,7 @@ import static java.util.Optional.ofNullable;
 
 @Service
 public class EntitlementsAndCacheServiceImpl implements IEntitlementsExtensionService {
+    private static final String GROUP_CACHE_KEY_PREFIX = "entitlement-groups:v2:";
 
     private static final String ERROR_REASON = "Access denied";
     private static final String ERROR_MSG = "The user is not authorized to perform this action";
@@ -203,14 +207,30 @@ public class EntitlementsAndCacheServiceImpl implements IEntitlementsExtensionSe
                 return ERROR_MSG;
             }
             return message.asText();
-        } catch (IOException | DataBindingException e) {
+        } catch (JacksonException e) {
             return ERROR_MSG;
         }
     }
 
     protected static String getGroupCacheKey(DpsHeaders headers) {
-        String key = String.format("entitlement-groups:%s:%s:%s", headers.getPartitionIdWithFallbackToAccountId(),
-                headers.getAuthorization(), headers.getUserId());
-        return Crc32c.hashToBase64EncodedString(key);
+        return groupCacheKey(headers.getPartitionIdWithFallbackToAccountId(), headers.getAuthorization(), headers.getUserId());
+    }
+
+    // Fields are length-prefixed so a value containing the separator can't shift into the next field.
+    static String groupCacheKey(String... fields) {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        for (String field : fields) {
+            byte[] bytes = field == null ? null : field.getBytes(StandardCharsets.UTF_8);
+            digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes == null ? -1 : bytes.length).array());
+            if (bytes != null) {
+                digest.update(bytes);
+            }
+        }
+        return GROUP_CACHE_KEY_PREFIX + HexFormat.of().formatHex(digest.digest());
     }
 }

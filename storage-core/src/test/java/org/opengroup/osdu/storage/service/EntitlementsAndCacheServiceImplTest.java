@@ -228,13 +228,13 @@ public class EntitlementsAndCacheServiceImplTest {
         // First call, getting groups from entitlements
         assertEquals(MEMBER_EMAIL, this.sut.authorize(this.headers, "role2"));
 
-        when(this.cache.get("5QjU5g==")).thenReturn(groups);
+        when(this.cache.get(EntitlementsAndCacheServiceImpl.getGroupCacheKey(this.headers))).thenReturn(groups);
 
         // Second call, getting groups from cache
         assertEquals(MEMBER_EMAIL, this.sut.authorize(this.headers, "role2"));
         verify(this.entitlementService, times(1)).getGroups();
-        verify(this.cache, times(2)).get("5QjU5g==");
-        verify(this.cache, times(1)).put("5QjU5g==", groups);
+        verify(this.cache, times(2)).get(EntitlementsAndCacheServiceImpl.getGroupCacheKey(this.headers));
+        verify(this.cache, times(1)).put(EntitlementsAndCacheServiceImpl.getGroupCacheKey(this.headers), groups);
     }
 
     @Test
@@ -272,12 +272,17 @@ public class EntitlementsAndCacheServiceImplTest {
         groups2.setGroups(groupsInfo2);
         groups2.setDesId(MEMBER_EMAIL_2);
 
-        when(this.cache.get("5QjU5g==")).thenReturn(groups);
-        when(this.cache.get("RtEtMQ==")).thenReturn(groups2);
+        String user1Key = EntitlementsAndCacheServiceImpl.getGroupCacheKey(this.headers);
+        Map<String, String> user2HeaderMap = new HashMap<>(headerMap);
+        user2HeaderMap.put(DpsHeaders.USER_ID, USER_ID_2);
+        String user2Key = EntitlementsAndCacheServiceImpl.getGroupCacheKey(DpsHeaders.createFromMap(user2HeaderMap));
+
+        when(this.cache.get(user1Key)).thenReturn(groups);
+        when(this.cache.get(user2Key)).thenReturn(groups2);
 
         assertEquals(MEMBER_EMAIL, this.sut.authorize(this.headers, "role2"));
 
-        verify(this.cache, times(1)).get("5QjU5g==");
+        verify(this.cache, times(1)).get(user1Key);
 
         headerMap.put(DpsHeaders.USER_ID, USER_ID_2);
         this.headers = DpsHeaders.createFromMap(headerMap);
@@ -285,7 +290,7 @@ public class EntitlementsAndCacheServiceImplTest {
         assertEquals(MEMBER_EMAIL_2, this.sut.authorize(this.headers, "role3"));
 
         // Verifies that cache key is different in case of different user
-        verify(this.cache, times(1)).get("RtEtMQ==");
+        verify(this.cache, times(1)).get(user2Key);
 
     }
 
